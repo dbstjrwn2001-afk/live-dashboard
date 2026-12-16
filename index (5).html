@@ -1,0 +1,84 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>데이터 모니터링</title><style>
+*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#edf2fb;font:15px/1.6 system-ui,'Malgun Gothic',sans-serif}main{max-width:1250px;margin:auto;padding:36px 24px}header{display:flex;justify-content:space-between;align-items:end;gap:20px;flex-wrap:wrap;margin-bottom:24px}small,.muted{color:#94a7bd}h1{font-size:clamp(26px,4vw,42px);line-height:1.2;margin:8px 0}h2{font-size:19px;margin:0 0 12px}.tag{letter-spacing:.16em;color:#6de5c6;font-weight:700;font-size:12px}button,select{border:1px solid #33465e;border-radius:9px;background:#1b2b40;color:#fff;padding:10px 14px;font:inherit;cursor:pointer}button{background:#167e71;border-color:#167e71;font-weight:700}button:disabled{opacity:.5;cursor:wait}.controls{display:flex;gap:8px;flex-wrap:wrap}.status{border:1px solid #314157;background:#121e30;border-radius:12px;padding:12px 16px;display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}.live{color:#6de5c6}.error{color:#ff9f9f}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}.card,section{background:#121e30;border:1px solid #28394f;border-radius:16px;padding:22px}.card strong{display:block;font-size:32px;color:#fff}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px}.barrow{display:grid;grid-template-columns:minmax(72px,1fr) 2fr 80px;align-items:center;gap:10px;margin:14px 0}.track{background:#26354b;border-radius:5px;height:13px;overflow:hidden}.fill{height:100%;background:#49c6b1;border-radius:5px}.quality .fill{background:#e5b46a}.num{text-align:right;font-variant-numeric:tabular-nums}.scroll{overflow:auto;max-height:400px}table{border-collapse:collapse;width:100%;min-width:400px;text-align:left}td,th{padding:10px;border-bottom:1px solid #2a394c}th{color:#a8bbd1;position:sticky;top:0;background:#121e30}footer{color:#94a7bd;font-size:12px;margin:18px 0} @media(max-width:750px){main{padding:20px 12px}.cards{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}.card,section{padding:16px}.card strong{font-size:25px}}
+</style></head><body><main><header><div><div class="tag">K-NEW DEAL / DATA MONITOR</div><h1>방어 데이터 모니터링</h1><div class="muted">Google Sheets CSV 직접 연동 · 자료 품질 및 과거 연도 전체 통계</div></div><div class="controls"><select id="interval" aria-label="갱신 간격"><option value="30">30초 자동 갱신</option><option value="60">60초 자동 갱신</option><option value="0">자동 갱신 끄기</option></select><button id="refresh">즉시 새로고침</button></div></header><div class="status" role="status"><span id="state" class="muted">연결 확인 중</span><span id="updated" class="muted">마지막 성공 조회: —</span></div><div class="cards"><div class="card"><small>전체 데이터 행</small><strong id="records">—</strong></div><div class="card"><small>컬럼 수</small><strong id="cols">—</strong></div><div class="card"><small>결측 셀</small><strong id="missing">—</strong></div><div class="card"><small>데이터 입력률</small><strong id="complete">—</strong></div></div><div class="grid"><section><h2>과거 연도별 자료 기록 수</h2><small>완료된 과거 연도 · 날짜 정보가 있는 행 기준</small><div id="years"><p class="muted">연결 후 표시됩니다.</p></div><p id="undated" class="muted"></p></section><section><h2>과거 연도 전체 집계</h2><small>완료된 연도 · 유효 수량 합계 기준 · 10개 이상 유효 기록</small><div id="rates"><p class="muted">연결 후 표시됩니다.</p></div><p id="invalid" class="muted"></p></section></div><section class="quality"><h2>컬럼별 데이터 품질</h2><small>빈칸, null, NaN, N/A, Unknown, 미상은 결측으로 분류</small><div class="scroll"><table><thead><tr><th>컬럼명</th><th>결측 수</th><th>입력률</th></tr></thead><tbody id="quality"></tbody></table></div></section><footer><a style="color:#6de5c6" href="https://docs.google.com/spreadsheets/d/e/2PACX-1vSK8QXsqASpv3DZZ_OGyGJNfGBF8UEBNJonWbG78ZzhHSL6Jz-gSleo-box8mK1YIqd9nWQ3ncBFA0p/pub?output=csv" target="_blank" rel="noopener noreferrer">원본 공개 CSV 열기</a> · 구글의 게시 갱신 자체는 수 분 지연될 수 있습니다. 자동 조회는 페이지가 열린 동안 작동합니다. 외부 데이터 자동 수집 기능은 포함하지 않습니다. 조회 실패 시 이전 결과를 유지합니다. 세부 무기 모델·시간·지역별 방어 성과 비교는 제공하지 않습니다.</footer></main><script>
+const $=id=>document.getElementById(id),fmt=n=>Number(n).toLocaleString('ko-KR'),pct=n=>n==null?'—':Number(n).toFixed(1)+'%';let timer,busy=false,hasData=false;
+const SOURCE='https://docs.google.com/spreadsheets/d/e/2PACX-1vSK8QXsqASpv3DZZ_OGyGJNfGBF8UEBNJonWbG78ZzhHSL6Jz-gSleo-box8mK1YIqd9nWQ3ncBFA0p/pub?output=csv';
+function text(tag,value,cls){const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e}
+function bars(id,items,max){const el=$(id);el.replaceChildren();if(!items.length){el.append(text('p','집계 가능한 데이터가 없습니다.','muted'));return}for(const a of items){let row=text('div','','barrow'),track=text('div','','track'),fill=text('div','','fill');fill.style.width=Math.max(0,Math.min(100,a.value/Math.max(max,1)*100))+'%';track.append(fill);row.append(text('span',a.label),track,text('span',a.display,'num'));el.append(row)}}
+function render(d){$('records').textContent=fmt(d.records);$('cols').textContent=fmt(d.columns.length);$('missing').textContent=fmt(d.missing);$('complete').textContent=pct(d.completeness);$('state').className='live';$('state').textContent='● 연결 정상 · '+d.sheet;$('updated').textContent='마지막 성공 조회: '+d.checkedAt;bars('years',d.years.map(y=>({label:y.year,value:y.records,display:fmt(y.records)})),Math.max(1,...d.years.map(y=>y.records)));bars('rates',d.years.filter(y=>y.rate!==null).map(y=>({label:y.year,value:y.rate,display:pct(y.rate)})),100);$('undated').textContent='연도 미상 또는 유효하지 않은 날짜: '+fmt(d.undated)+'행';$('invalid').textContent=d.hasOutcome?'과거 연도 수량 오류로 제외된 기록: '+fmt(d.invalid)+'행':'launched / destroyed 열이 없어 성과 집계가 제외되었습니다.';const t=$('quality');t.replaceChildren();for(const c of d.columns){let r=document.createElement('tr');r.append(text('td',c.name),text('td',fmt(c.missing)),text('td',d.records?pct(100*(1-c.missing/d.records)):'—'));t.append(r)}}
+function done(){busy=false;$('refresh').disabled=false;clearTimeout(timer);let s=Number($('interval').value);if(s>0)timer=setTimeout(load,s*1000)}
+function fail(e){$('state').className='error';$('state').textContent='조회 실패: '+(e.message||String(e))+(hasData?' · 이전 조회 결과 유지':' · 아직 조회된 자료 없음');done()}
+function summarize_(data, sheet, checkedAt) {
+  const norm = s => String(s == null ? '' : s).trim();
+  const missing = s => /^(|null|nan|n\/a|unknown|미상)$/i.test(norm(s));
+  const rawHeaders = (data[0] || []).map(norm);
+  const headers = rawHeaders.map((h,i)=>h || '열 '+(i+1));
+  const rows = data.slice(1).filter(r => r.some(v => norm(v)!==''));
+  const n = rows.length;
+  const key = s => s.toLowerCase().replace(/[\s-]/g,'_');
+  const keys = rawHeaders.map(key);
+  const idx = (...aliases) => aliases.map(key).map(k=>keys.indexOf(k)).find(i=>i>=0) ?? -1;
+  const date = idx('year_month','date','year','년도','연도','날짜');
+  const launched = idx('launched','발사 수량','발사수');
+  const destroyed = idx('destroyed','파괴 수량','요격수');
+  const columns = headers.map((name,i)=>({name,missing:rows.reduce((s,r)=>s+Number(missing(r[i])),0)}));
+  const blanks = columns.reduce((s,c)=>s+c.missing,0);
+  const years = {};
+  let undated=0, invalid=0;
+  const currentYear = Number(checkedAt.slice(0,4));
+  const number = v => /^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(norm(v)) ? Number(norm(v).replace(/,/g,'')) : NaN;
+  rows.forEach(r=>{
+    const y = date<0?'':(norm(r[date]).match(/^(\d{4})(?:\D|$)/)||[])[1];
+    if (!y || Number(y)<1900 || Number(y)>currentYear) {undated++;return;}
+    const a = years[y] || (years[y]={year:y,records:0,valid:0,launched:0,destroyed:0});
+    a.records++;
+    // 완료된 과거 연도의 전체 합계만 사용. 세부 무기/시간/지역별 성과는 제공하지 않음.
+    if (Number(y)>=currentYear || launched<0 || destroyed<0) return;
+    const l=number(r[launched]),d=number(r[destroyed]);
+    if (!Number.isSafeInteger(l)||!Number.isSafeInteger(d)||l<=0||d<0||d>l){invalid++;return;}
+    a.valid++;a.launched+=l;a.destroyed+=d;
+  });
+  return {sheet,checkedAt,records:n,columns,missing:blanks,completeness:n&&headers.length?100*(1-blanks/(n*headers.length)):null,undated,invalid,hasOutcome:launched>=0&&destroyed>=0,years:Object.values(years).filter(a=>Number(a.year)<currentYear).sort((a,b)=>a.year.localeCompare(b.year)).map(a=>({year:a.year,records:a.records,valid:a.valid,rate:a.valid>=10&&a.launched>0?100*a.destroyed/a.launched:null}))};
+}
+
+
+function parseCSV(csv){
+  csv=csv.replace(/^\uFEFF/,'');
+  if(!csv.trim() || /^\s*<(?:!doctype|html|head|body)/i.test(csv)) throw Error('CSV 응답이 아닙니다. 게시 링크와 공개 설정을 확인하세요.');
+  const data=[]; let row=[], field='', quoted=false, closed=false;
+  const pushField=()=>{row.push(field);field='';closed=false};
+  const pushRow=()=>{pushField();data.push(row);row=[]};
+  for(let i=0;i<csv.length;i++){
+    const c=csv[i];
+    if(quoted){if(c==='"'){if(csv[i+1]==='"'){field+='"';i++}else{quoted=false;closed=true}}else field+=c;continue}
+    if(c===','){pushField();continue}
+    if(c==='\r'||c==='\n'){if(c==='\r'&&csv[i+1]==='\n')i++;pushRow();continue}
+    if(closed){if(c===' '||c==='\t')continue;throw Error('CSV 따옴표 형식 오류')}
+    if(c==='"'&&field===''){quoted=true;continue}
+    field+=c;
+  }
+  if(quoted)throw Error('CSV 따옴표가 닫히지 않았습니다.');
+  if(row.length||field!==''||closed)pushRow();
+  const meaningful=data.filter(r=>r.some(v=>v.trim()!==''));
+  if(!meaningful.length)throw Error('CSV 데이터가 비어 있습니다.');
+  if(meaningful[0].length<2)throw Error('CSV 헤더를 확인하세요.');
+  if(meaningful.some(r=>r.length>meaningful[0].length))throw Error('헤더보다 긴 행이 있습니다. 원본 CSV 구조를 확인하세요.');
+  return meaningful;
+}
+async function load(){
+  if(busy)return;
+  clearTimeout(timer);busy=true;$('refresh').disabled=true;
+  $('state').className='muted';$('state').textContent='Google Sheets CSV 조회 중…';
+  const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),20000);
+  try{
+    const u=new URL(SOURCE);u.searchParams.set('_t',Date.now().toString());
+    const response=await fetch(u.toString(),{cache:'no-store',credentials:'omit',signal:controller.signal});
+    if(!response.ok)throw Error('HTTP '+response.status+' · 게시 상태 확인');
+    const raw=await response.text();
+    const checkedAt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date());
+    const d=summarize_(parseCSV(raw),'공개 Google Sheets CSV',checkedAt);
+    render(d);hasData=true;done();
+  }catch(e){fail(e.name==='AbortError'?Error('조회 시간 초과'):e instanceof TypeError?Error('네트워크 또는 브라우저 CORS 제한. 원본 CSV 링크와 웹 호스팅 환경을 확인하세요.'):e)}finally{clearTimeout(timeout)}
+}
+$('refresh').onclick=load;$('interval').onchange=()=>{clearTimeout(timer);if(!busy&&Number($('interval').value)>0)load()};load();
+</script></body></html>
